@@ -1,13 +1,15 @@
 // Runs the real script, the way a person would, and checks its report.
 import { test, expect } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Report } from '../skills/would-it-catch/run.mjs';
 
 function runScript(config: string, args: string[]) {
-  const reportFile = test.info().outputPath('report.json');
+  const reportFile = join(mkdtempSync(join(tmpdir(), 'would-it-catch-test-')), 'report.json');
   const script = 'skills/would-it-catch/run.mjs';
-  const run = spawnSync(process.execPath, [script, ...args, '--report', reportFile, '--', '--config', config], {
+  const run = spawnSync(process.execPath, [script, ...args, '--jobs', '2', '--report', reportFile, '--', '--config', config], {
     encoding: 'utf8',
   });
   return {
@@ -72,4 +74,43 @@ test('stops when Playwright cannot start', () => {
   const run = runScript('does-not-exist.config.ts', []);
   expect(run.exitCode).toBe(2);
   expect(run.output).toContain('does-not-exist');
+});
+
+const demo = 'demo/playwright.config.ts';
+
+test('demo: finds exactly what the weak tests let through', () => {
+  const run = runScript(demo, ['weak.spec.ts']);
+  expect(run.exitCode, run.output).toBe(0);
+  expect(namesOf(run.report(), 'missed').sort()).toEqual([
+    'GET /api/cart later-items-wrong items[].lbs',
+    'GET /api/cart later-items-wrong items[].name',
+    'GET /api/cart later-items-wrong items[].price',
+    'GET /api/cart missing-field items[].lbs',
+    'GET /api/cart missing-field items[].price',
+    'GET /api/cart missing-field total',
+    'GET /api/cart wrong-number items[].lbs',
+    'GET /api/cart wrong-number items[].price',
+    'GET /api/cart wrong-number total',
+    'GET /api/cuts later-items-wrong [].name',
+    'GET /api/cuts later-items-wrong [].pricePerLb',
+    'GET /api/cuts missing-field [].name',
+    'GET /api/cuts missing-field [].pricePerLb',
+    'GET /api/cuts wrong-number [].pricePerLb',
+    'GET /api/cuts wrong-text [].name',
+  ]);
+  expect(run.report().summary.notApplied).toBe(0);
+});
+
+test('demo: the strong tests miss nothing', () => {
+  const run = runScript(demo, ['strong.spec.ts', '--fail-on-missed']);
+  expect(run.exitCode, run.output).toBe(0);
+  expect(run.report().summary).toMatchObject({ missed: 0, notApplied: 0 });
+});
+
+test('demo: the tests pass normally, with the fixture inactive', () => {
+  // Its own output folder, because Playwright empties that folder first.
+  const args = ['playwright', 'test', '--config', demo, '--reporter=line', '--output', test.info().outputPath('demo')];
+  const run = spawnSync('npx', args, { encoding: 'utf8' });
+  expect(run.status, run.stdout).toBe(0);
+  expect(run.stdout).toContain('8 passed');
 });

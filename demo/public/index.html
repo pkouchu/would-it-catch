@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Butcher Shop</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+      li { display: flex; justify-content: space-between; border-bottom: 1px solid #ddd; padding: 0.4rem 0; }
+      ul { list-style: none; padding: 0; }
+      [role='alert'] { background: #fde8e8; color: #8a1c1c; padding: 0.75rem; }
+      #total { font-weight: 700; text-align: right; }
+    </style>
+  </head>
+  <body>
+    <h1>Butcher Shop</h1>
+    <p role="alert" hidden>Something went wrong. Please try again.</p>
+    <h2 id="cuts-title">Today's cuts</h2>
+    <ul aria-labelledby="cuts-title" id="cuts"></ul>
+    <h2 id="order-title">Your order</h2>
+    <ul aria-labelledby="order-title" id="order"></ul>
+    <p id="total" data-testid="total"></p>
+
+    <script type="module">
+      const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+      async function get(path) {
+        const response = await fetch(path);
+        if (!response.ok) throw new Error(`${path} returned ${response.status}`);
+        return response.json();
+      }
+
+      function showList(id, rows) {
+        const items = rows.map(([label, price]) => {
+          const item = document.createElement('li');
+          for (const text of [label, price]) {
+            const span = document.createElement('span');
+            span.textContent = `${text} `;
+            item.append(span);
+          }
+          return item;
+        });
+        document.getElementById(id).replaceChildren(...items);
+      }
+
+      try {
+        const [cuts, cart] = await Promise.all([get('/api/cuts'), get('/api/cart')]);
+        showList('cuts', cuts.map((cut) => [cut.name, `${money.format(cut.pricePerLb)}/lb`]));
+        showList('order', cart.items.map((item) => [`${item.lbs} lb ${item.name}`, money.format(item.price)]));
+        document.getElementById('total').textContent = `Total: ${money.format(cart.total)}`;
+      } catch {
+        document.querySelector('[role=alert]').hidden = false;
+      }
+    </script>
+  </body>
+</html>

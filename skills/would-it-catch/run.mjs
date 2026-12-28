@@ -3,11 +3,14 @@
  * would-it-catch: the runner.
  *
  *   node run.mjs [test files] [--endpoint "GET /api/cart"] [--fail-on-missed]
- *                [--report file.json] [-- any Playwright options]
+ *                [--report file.json] [--jobs 4] [-- any Playwright options]
  *
  * 1. Runs the tests twice, unbroken, recording the API responses they use.
  * 2. Reruns them once per break.
  * 3. Reports which breaks no test noticed.
+ *
+ * --jobs runs several breaks at once. Start your app first if you use it, and set
+ * reuseExistingServer, or each run will try to start its own copy.
  *
  * Exit codes: 0 finished, 1 breaks were missed (with --fail-on-missed),
  * 2 the run could not be completed.
@@ -46,16 +49,19 @@ export function parseArgs(argv) {
     /** @type {string | undefined} */ endpoint: undefined,
     failOnMissed: false,
     report: 'would-it-catch-report.json',
+    jobs: 1,
     playwrightArgs: split === -1 ? [] : argv.slice(split + 1),
   };
   for (let i = 0; i < own.length; i++) {
     const arg = own[i] ?? '';
     if (arg === '--fail-on-missed') args.failOnMissed = true;
-    else if (arg === '--endpoint' || arg === '--report') {
+    else if (['--endpoint', '--report', '--jobs'].includes(arg)) {
       const value = own[++i];
       if (!value) throw new Error(`${arg} needs a value.`);
       if (arg === '--endpoint') args.endpoint = value;
-      else args.report = value;
+      else if (arg === '--report') args.report = value;
+      else args.jobs = Number(value);
+      if (!Number.isInteger(args.jobs) || args.jobs < 1) throw new Error('--jobs needs a whole number, 1 or more.');
     } else if (arg.startsWith('-')) {
       throw new Error(`Unknown option ${arg}. Put Playwright options after "--".`);
     } else args.files.push(arg);
@@ -224,6 +230,24 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Runs `work` on every item, at most `limit` at a time, keeping the order.
+ * @template T, R
+ * @param {T[]} items
+ * @param {number} limit
+ * @param {(item: T) => Promise<R>} work
+ */
+async function inParallel(items, limit, work) {
+  /** @type {R[]} */
+  const results = [];
+  const queue = [...items.entries()];
+  const worker = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) results[next[0]] = await work(next[1]);
+  };
+  await Promise.all(Array.from({ length: limit }, worker));
+  return results;
+}
+
 /** @param {string[]} argv */
 async function main(argv) {
   const args = parseArgs(argv);
@@ -253,9 +277,9 @@ async function main(argv) {
   }
   console.log(`${planned.length} breaks to try, one rerun each.`);
 
-  /** @type {ReportRow[]} */
-  const results = [];
-  for (const { testIds, ...item } of planned) {
+  let finished = 0;
+  /** @param {PlannedBreak} planned @returns {Promise<ReportRow>} */
+  const tryBreak = async ({ testIds, ...item }) => {
     const selection = tests.filter((t) => testIds.includes(t.id)).map((t) => escapeRegExp(t.location));
     const run = await runPlaywright(selection, args.playwrightArgs, { mode: 'break', break: item });
     const appliedIds = run.lines.map((line) => line.testId);
@@ -268,9 +292,10 @@ async function main(argv) {
       result,
       caughtBy: failed.filter((t) => appliedIds.includes(t.id)).map((t) => t.title),
     };
-    results.push(row);
-    console.log(`[${results.length}/${planned.length}] ${row.endpoint}, ${describe(row)}: ${result}`);
-  }
+    console.log(`[${++finished}/${planned.length}] ${row.endpoint}, ${describe(row)}: ${result}`);
+    return row;
+  };
+  const results = await inParallel(planned, args.jobs, tryBreak);
 
   const count = (/** @type {Result} */ result) => results.filter((row) => row.result === result).length;
   /** @type {Report} */

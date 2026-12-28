@@ -53,7 +53,9 @@ test('separates its own options from Playwright options', () => {
     endpoint: 'GET /cart',
     failOnMissed: true,
     report: 'would-it-catch-report.json',
+    jobs: 1,
     playwrightArgs: ['--project', 'chromium'],
   });
   expect(() => parseArgs(['--nope'])).toThrow(/--nope/);
+  expect(() => parseArgs(['--jobs', 'lots'])).toThrow(/--jobs/);
 });
