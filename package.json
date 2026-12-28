@@ -1,0 +1,22 @@
+{
+  "name": "would-it-catch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Would your Playwright tests catch a real bug? Break the API responses on purpose and find out.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "postinstall": "playwright install chromium",
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test",
+    "demo": "node demo/run-demo.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}
