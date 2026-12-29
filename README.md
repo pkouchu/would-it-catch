@@ -23,6 +23,8 @@ later items wrong: [].ingredients[].quantity  MISSED
 later items wrong: [].instructions[]          MISSED
 ```
 
+[The pull request](https://github.com/pkouchu/recipe-helper/pull/1) shows it in CI: the first commit adds the check and the build fails, the second strengthens the test and the build passes.
+
 ## See it run
 
 The demo is a small butcher-shop page with two sets of tests. Both sets pass. Only one of them notices when the order total is wrong.
